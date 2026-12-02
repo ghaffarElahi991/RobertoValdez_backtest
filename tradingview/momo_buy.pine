@@ -1,0 +1,228 @@
+//@version=6
+strategy("MOMO Buy + VWAP Exits", overlay = true, pyramiding = 0, default_qty_type = strategy.percent_of_equity,
+    default_qty_value = 2, calc_on_order_fills = true, process_orders_on_close = false)
+import TradingView/RelativeValue/4 as rv
+
+string signalTimeframe = input.timeframe("15", "Buy signal timeframe", options = ["1", "3", "5", "15"])
+string scannerTimeframe = input.timeframe("1D", "MOMO scanner timeframe", tooltip = "Use the timeframe selected in MOMO Discovery. It controls Last %, Volume, and Money Flow.")
+int firstSignalDate = input.time(timestamp("01 Jan 2020 00:00 -0500"), "First signal date")
+float minPrice = input.float(0.10, "Minimum last price ($)", minval = 0, step = 0.01)
+float maxPrice = input.float(20.00, "Maximum last price ($)", minval = 0, step = 0.01)
+int maxFloat = input.int(50000000, "Maximum float (shares)", minval = 0)
+bool allowUnverifiedFloat = input.bool(false, "Include unverified float in backtest", tooltip = "Allow a provisional entry when historical float is missing. The float cap still applies whenever float is available.")
+float minUvol = input.float(500, "Minimum UVol (% above average)")
+float minMoneyFlow = input.float(150000, "Minimum money flow ($)", minval = 0)
+int minVolume = input.int(70000, "Minimum volume (shares)", minval = 0)
+float minGain = input.float(40, "Minimum Last %")
+
+if not chart.is_standard or not timeframe.isminutes or timeframe.multiplier != 1
+    runtime.error("Use a standard 1-minute chart. Buy signal timeframe is set separately in Inputs.")
+if syminfo.currency != "USD"
+    runtime.error("Use a USD-quoted stock chart.")
+if minPrice > maxPrice
+    runtime.error("Minimum last price must be at or below maximum last price.")
+
+int signalSeconds = timeframe.in_seconds(signalTimeframe)
+int scannerSeconds = timeframe.in_seconds(scannerTimeframe)
+if scannerSeconds < signalSeconds or scannerSeconds % signalSeconds != 0
+    runtime.error("Use a MOMO scanner timeframe that is a multiple of the buy signal timeframe.")
+
+buyConditions() =>
+    float floatShares = request.financial(ticker.standard(syminfo.tickerid), "FLOAT_SHARES_OUTSTANDING", "FY", ignore_invalid_symbol = true)
+    float previousClose = request.security(syminfo.tickerid, scannerTimeframe, close[1], lookahead = barmerge.lookahead_on)
+    float lastPct = previousClose > 0 ? (close / previousClose - 1.0) * 100.0 : na
+
+    // The scanner period's bar-based VWAP times volume is the sum of price times volume.
+    bool newScannerPeriod = timeframe.change(scannerTimeframe)
+    float periodVolume = rv.calcCumulativeSeries(volume, newScannerPeriod)
+    float moneyFlow = rv.calcCumulativeSeries(hlc3 * volume, newScannerPeriod)
+
+    // Compare each 15-minute slice to the same elapsed point on prior sessions.
+    const int uvolDays = 30
+    bool newDay = timeframe.change("1D")
+    var int priorSessions = 0
+    if newDay and not barstate.isfirst
+        priorSessions += 1
+    float sliceVolume = rv.calcCumulativeSeries(volume, timeframe.change("15"))
+    float averageSliceVolume = rv.averageAtTime(sliceVolume, uvolDays, "1D", false)
+    float uvolPct = priorSessions >= uvolDays and averageSliceVolume > 0 ? (sliceVolume / averageSliceVolume - 1.0) * 100.0 : na
+
+    bool priceOk = close >= minPrice and close <= maxPrice
+    bool floatOk = na(floatShares) ? allowUnverifiedFloat : floatShares <= maxFloat
+    bool allConditions = time >= firstSignalDate and priceOk and floatOk and uvolPct >= minUvol and moneyFlow >= minMoneyFlow and periodVolume >= minVolume and lastPct >= minGain
+    bool newMatch = allConditions and (newDay or not allConditions[1])
+    [newMatch, time_close, close, floatShares, uvolPct, moneyFlow, periodVolume, lastPct]
+
+string regularTicker = ticker.new(syminfo.prefix, syminfo.ticker, session.regular, adjustment.splits)
+[matchFound, signalClose, lastPrice, floatShares, uvolPct, moneyFlow, periodVolume, lastPct] = request.security(
+    regularTicker, signalTimeframe, buyConditions(), gaps = barmerge.gaps_on, lookahead = barmerge.lookahead_off)
+
+const string NY = "America/New_York"
+const int ANCHOR = 4 * 60
+const int REGULAR_OPEN = 9 * 60 + 30
+const int SESSION_END = 20 * 60
+const string ENTRY = "MOMO Buy"
+const string EXIT = "MOMO Exit"
+
+dayKey(int stamp) =>
+    year(stamp, NY) * 10000 + month(stamp, NY) * 100 + dayofmonth(stamp, NY)
+
+minuteOfDay(int stamp) =>
+    hour(stamp, NY) * 60 + minute(stamp, NY)
+
+type VwapWindow
+    int minutes
+    int bucket = -1
+    int closed = 0
+    float weight = 0.0
+    float mean = 0.0
+    float squaredDeviation = 0.0
+    float candleHigh = na
+    float candleLow = na
+    float candleClose = na
+    float candleVolume = 0.0
+    float carry = na
+
+// Aggregate typical prices of the timeframe candles, weighted by their share volume.
+method moments(VwapWindow window) =>
+    float weight = window.weight
+    float mean = window.mean
+    float squaredDeviation = window.squaredDeviation
+    if window.candleVolume > 0
+        float typicalPrice = (window.candleHigh + window.candleLow + window.candleClose) / 3.0
+        float delta = typicalPrice - mean
+        weight += window.candleVolume
+        mean := window.weight > 0 ? mean + delta * (window.candleVolume / weight) : typicalPrice
+        squaredDeviation += delta * delta * window.weight * window.candleVolume / weight
+    [weight, mean, squaredDeviation]
+
+method upperAt(VwapWindow window, int offset) =>
+    int bucket = int(math.floor(offset / window.minutes))
+    int completed = window.closed + (window.candleVolume > 0 and bucket > window.bucket ? 1 : 0)
+    [weight, mean, squaredDeviation] = window.moments()
+    completed >= 2 and weight > 0 and squaredDeviation > 0 ? mean + 3.0 * math.sqrt(squaredDeviation / weight) : na
+
+method resetForDay(VwapWindow window) =>
+    if window.minutes >= 120
+        window.carry := nz(window.upperAt(24 * 60), window.carry)
+    window.bucket := -1
+    window.closed := 0
+    window.weight := 0.0
+    window.mean := 0.0
+    window.squaredDeviation := 0.0
+    window.candleVolume := 0.0
+
+method addBar(VwapWindow window, int offset, float barHigh, float barLow, float barClose, float barVolume) =>
+    if barVolume > 0
+        int bucket = int(math.floor(offset / window.minutes))
+        if window.candleVolume > 0 and bucket != window.bucket
+            [weight, mean, squaredDeviation] = window.moments()
+            window.weight := weight
+            window.mean := mean
+            window.squaredDeviation := squaredDeviation
+            window.closed += 1
+            window.candleVolume := 0.0
+        window.bucket := bucket
+        window.candleHigh := window.candleVolume == 0 ? barHigh : math.max(window.candleHigh, barHigh)
+        window.candleLow := window.candleVolume == 0 ? barLow : math.min(window.candleLow, barLow)
+        window.candleClose := barClose
+        window.candleVolume += barVolume
+
+method level(VwapWindow window, int offset, bool sameDay, bool heldOvernight) =>
+    float upper = sameDay ? window.upperAt(offset) : na
+    if na(upper) and heldOvernight and window.minutes >= 120
+        upper := sameDay ? window.carry : nz(window.upperAt(24 * 60), window.carry)
+    upper
+
+var array<VwapWindow> windows = array.from(VwapWindow.new(30), VwapWindow.new(60), VwapWindow.new(120), VwapWindow.new(240))
+var int bandDay = na
+varip int processedBar = na
+varip int observedOpenTrades = 0
+varip int observedClosedTrades = 0
+varip float extendedStopLimit = na
+varip int exitLegs = 0
+
+// Order-fill executions can see the entire historical bar. Advance VWAP and evaluate entries only at bar close.
+bool orderFilled = strategy.opentrades != observedOpenTrades or strategy.closedtrades != observedClosedTrades
+observedOpenTrades := strategy.opentrades
+observedClosedTrades := strategy.closedtrades
+bool finishMinute = barstate.isconfirmed and not orderFilled and (na(processedBar) or processedBar != bar_index)
+bool inPosition = strategy.position_size > 0
+int thisDay = dayKey(time)
+int thisMinute = minuteOfDay(time)
+bool inVwapSession = thisMinute >= ANCHOR and thisMinute < SESSION_END
+float stopPrice = inPosition ? strategy.position_avg_price * 0.95 : na
+
+if not inPosition
+    extendedStopLimit := na
+    exitLegs := 0
+
+if finishMinute
+    processedBar := bar_index
+    if inVwapSession
+        bool newDay = na(bandDay) or bandDay != thisDay
+        for window in windows
+            if newDay
+                window.resetForDay()
+            window.addBar(thisMinute - ANCHOR, high, low, close, volume)
+        bandDay := thisDay
+
+    // On an extended-hours breach, submit one sell limit at the observed trigger price.
+    if inPosition and inVwapSession and (session.ispremarket or session.ispostmarket) and low <= stopPrice and na(extendedStopLimit)
+        float triggerPrice = math.min(open, stopPrice)
+        float priceTick = triggerPrice >= 1.0 ? 0.01 : 0.0001
+        extendedStopLimit := math.max(priceTick, math.floor(triggerPrice / priceTick + 1e-9) * priceTick)
+
+bool buySignal = finishMinute and session.ismarket and signalClose == time_close and matchFound
+if buySignal and not inPosition and not session.islastbar_regular
+    strategy.entry(ENTRY, strategy.long, comment = na(floatShares) ? "Buy (float unverified)" : "Buy")
+    alert("MOMO Buy on " + syminfo.ticker + " at " + str.tostring(lastPrice), alert.freq_once_per_bar_close)
+
+// At an entry fill, arm protection from the actual average fill and the last completed minute.
+// At bar close, update the orders for the next minute. Roll long bands forward only for open trades.
+int orderDay = finishMinute ? (session.islastbar ? dayKey(time_close + 86400000) : dayKey(time_close)) : thisDay
+int orderMinute = finishMinute ? (session.islastbar ? ANCHOR : minuteOfDay(time_close)) : thisMinute
+bool heldOvernight = inPosition and dayKey(strategy.opentrades.entry_time(0)) < orderDay
+bool sameDay = not na(bandDay) and bandDay == orderDay
+int offset = orderMinute - ANCHOR
+float upper30 = windows.get(0).level(offset, sameDay, heldOvernight)
+float upper60 = windows.get(1).level(offset, sameDay, heldOvernight)
+float upper120 = windows.get(2).level(offset, sameDay, heldOvernight)
+float upper240 = windows.get(3).level(offset, sameDay, heldOvernight)
+
+float firstBand = na
+string firstBandName = ""
+if inPosition and (orderFilled or finishMinute)
+    for [index, upper] in array.from(upper30, upper60, upper120, upper240)
+        if not na(upper) and (na(firstBand) or upper < firstBand)
+            firstBand := upper
+            firstBandName := str.tostring(windows.get(index).minutes) + "m"
+
+    bool regularOrder = syminfo.session == session.regular or (finishMinute ?
+        (session.ismarket and not session.islastbar_regular) or (session.ispremarket and orderMinute == REGULAR_OPEN) : session.ismarket)
+    float activeStop = regularOrder and na(extendedStopLimit) ? stopPrice : na
+    float activeLimit = nz(extendedStopLimit, firstBand)
+    string limitComment = na(extendedStopLimit) ? "VWAP +3σ " + firstBandName : "Stop 5% (extended limit)"
+    int nextLegs = (na(activeStop) ? 0 : 1) + (na(activeLimit) ? 0 : 2)
+    if exitLegs > 0 and exitLegs != nextLegs
+        strategy.cancel(EXIT)
+    if nextLegs > 0
+        strategy.exit(EXIT, from_entry = ENTRY, stop = activeStop, limit = activeLimit, qty_percent = 100,
+            comment_profit = limitComment, comment_loss = "Stop 5%")
+    exitLegs := nextLegs
+
+plotshape(buySignal, title = "MOMO buy signal", style = shape.labelup, location = location.belowbar,
+    color = color.green, text = "BUY", textcolor = color.white, size = size.small)
+plot(stopPrice, "5% stop", color = color.red, style = plot.style_linebr, linewidth = 2)
+plot(inPosition ? upper30 : na, "30m VWAP +3σ", color = color.aqua, style = plot.style_linebr)
+plot(inPosition ? upper60 : na, "1h VWAP +3σ", color = color.blue, style = plot.style_linebr)
+plot(inPosition ? upper120 : na, "2h VWAP +3σ", color = color.orange, style = plot.style_linebr)
+plot(inPosition ? upper240 : na, "4h VWAP +3σ", color = color.purple, style = plot.style_linebr)
+plot(extendedStopLimit, "Pending extended stop limit", color = color.maroon, style = plot.style_linebr)
+
+plot(lastPrice, "Last ($)", display = display.data_window)
+plot(floatShares, "Float (shares)", display = display.data_window, format = format.volume)
+plot(uvolPct, "UVol (% above average)", display = display.data_window)
+plot(moneyFlow, "Money Flow ($)", display = display.data_window, format = format.volume)
+plot(periodVolume, "Volume (shares)", display = display.data_window, format = format.volume)
+plot(lastPct, "Last %", display = display.data_window)

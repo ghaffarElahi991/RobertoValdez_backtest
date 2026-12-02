@@ -1,0 +1,38 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python environments and generated files
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Historical market data and downloaded datasets
+data/massive/
+data/**/*.csv
+data/**/*.csv.gz
+data/**/*.zip
+data/**/*.parquet
+data/**/*.feather
+
+# Generated backtest results, signals, charts, and reports
+data/signals/
+data/vectorbt/
+*.html
+*.log
+
+# Local notebook/runtime artifacts
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+
