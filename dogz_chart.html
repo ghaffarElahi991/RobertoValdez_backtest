@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TICKER__ backtest</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b111b;--panel:#111b2a;--control:#182437;--border:#27374e;--text:#edf4ff;--muted:#a5b6ce;--blue:#73baff;--green:#53deae;--red:#ff8d9a;--gold:#ffd180;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,sans-serif}
+  main{width:min(100% - 48px,1550px);margin:auto;padding:30px 0 52px}
+  h1,h2,h3,p{margin:0} h1{font-size:clamp(28px,4vw,40px);letter-spacing:-.04em;line-height:1.16} h2{font-size:17px;letter-spacing:-.02em} h3{font-size:14px}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  header,.heading,.toolbar,.chart-controls,.outcome,.page-nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header,.heading{justify-content:space-between} header{align-items:flex-end;margin-bottom:20px}
+  header p,.heading p,.muted{color:var(--muted);font-size:12px} header p,.heading p{margin-top:4px}
+  .page-nav{gap:18px} .page-nav a{font-size:13px} .status{display:inline-block;padding:4px 9px;border-radius:6px;background:#30281e;color:var(--gold);font-size:12px;font-weight:600}
+  .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 16px}
+  .kpi,.panel{border:1px solid var(--border);border-radius:12px;background:var(--panel);min-width:0}
+  .kpi{padding:13px 15px;margin:0}.kpi dt{font-size:12px;color:var(--muted)}.kpi dd{margin:1px 0 1px;font-size:clamp(18px,2.1vw,26px);font-weight:660;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+  .positive{color:var(--green)} .negative{color:var(--red)}
+  .inspection{display:grid;grid-template-columns:minmax(0,2.55fr) minmax(286px,1fr);gap:16px;align-items:start}
+  .panel .heading{padding:15px 17px 10px}.toolbar{padding:0 17px 8px;justify-content:space-between}.chart-controls{gap:8px}
+  select,button{font:inherit;color:var(--text);border:1px solid var(--border);background:var(--control);border-radius:7px;min-height:34px;padding:5px 9px}
+  select{max-width:100%}button{cursor:pointer}button:hover,select:hover{border-color:var(--blue)}button[aria-pressed="true"]{background:#263d57;border-color:#507ba4}
+  a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+  .chart-label{display:inline-flex;gap:7px;align-items:center;color:var(--muted);font-size:12px}
+  .plot{width:100%;min-width:0;overflow:hidden}.price-plot{height:500px;background:#0d1725}.performance-plot{height:322px}.pnl-plot{height:322px}
+  .trade-nav{display:flex;align-items:center;gap:6px;max-width:100%}.trade-nav label{min-width:0}.trade-nav select{min-width:0;overflow:hidden;text-overflow:ellipsis}.trade-nav button{flex:none;min-width:33px}
+  button:disabled{color:#7586a0;cursor:default;opacity:.65}button:disabled:hover{border-color:var(--border)}
+  .jump-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .chart-readout,.chart-layers{display:flex;align-items:center;gap:7px 13px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--border);font-size:11px}
+  .chart-readout{margin-top:2px;background:#101a29;min-height:35px}.chart-readout time{font-family:var(--mono);color:var(--blue)}.chart-reading{color:var(--muted);white-space:nowrap}.chart-reading strong,.layer-value{font:11px var(--mono);color:var(--text);margin-left:4px}
+  .chart-layers{justify-content:space-between}.layer-controls,.order-key{display:flex;gap:7px 12px;flex-wrap:wrap;align-items:center}.layer{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.layer input{margin:0;width:12px;height:12px;accent-color:var(--layer-color,var(--blue))}.layer-name{color:var(--layer-color,var(--text))}.layer-value{margin-left:2px}.order-key{color:var(--muted)}.order-key strong{margin-right:3px}.marker-buy{color:var(--green)}.marker-trigger{color:var(--gold)}.marker-sell{color:var(--text)}
+  #price-workspace:fullscreen{display:flex;flex-direction:column;width:100%;height:100%;background:var(--panel);border:0;border-radius:0}#price-workspace:fullscreen .price-plot{flex:1;min-height:0;height:auto}
+  #price-workspace.is-expanded{grid-column:1/-1}#price-workspace.is-expanded .price-plot{height:72vh}
+  .details .heading{padding-bottom:6px}.detail-content{padding:0 17px 15px}
+  .outcome{padding:8px 0 12px;align-items:baseline;gap:7px 12px}.outcome strong{font-size:27px;font-weight:670;letter-spacing:-.035em}.outcome span{font-size:13px;font-family:var(--mono)}
+  .timeline{margin:0;padding:0;list-style:none;display:grid;gap:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .timeline li{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:8px;padding:6px 0;align-items:baseline;font-variant-numeric:tabular-nums}.timeline li+li{border-top:1px solid #202e42}.timeline span{color:var(--muted);font-size:11px}.timeline strong{color:var(--text);font-size:12px;font-weight:560}.timeline code{font:12px var(--mono)}
+  .facts{margin:10px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;row-gap:7px}
+  .facts dt{font-size:11px;color:var(--muted)}.facts dd{margin:1px 0 0;font:12px/1.45 var(--mono);overflow-wrap:anywhere}
+  details{border-top:1px solid var(--border);padding-top:9px;margin-top:12px}summary{cursor:pointer;color:var(--text);font-weight:590;font-size:12px}
+  .performance{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;margin-top:16px}
+  .ledger{margin-top:16px}.table-wrap{overflow-x:auto}
+  .skipped-ledger{margin:0;padding:10px 0 0}.skipped-ledger summary{padding:0 16px 10px}
+  table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+  th,td{padding:8px 14px;border-bottom:1px solid #223147}th{font-size:11px;color:var(--muted);background:#141f30;font-weight:600}td{font-size:12px}tbody tr:last-child td{border-bottom:0}
+  .num{text-align:right}.rowmark{border:0;background:none;color:var(--blue);padding:0;min-height:25px;font-weight:650}.rowmark:hover{text-decoration:underline}tr.active{background:#1a2d43}
+  .empty{padding:28px 18px;color:var(--muted)} #chart-error{padding:12px 0;color:var(--red)}
+  footer{color:var(--muted);font-size:12px;margin-top:16px}
+  @media(max-width:1040px){.inspection{grid-template-columns:minmax(0,1.8fr) minmax(265px,1fr)}.toolbar{justify-content:flex-start}}
+  @media(max-width:800px){main{width:calc(100% - 26px);padding-top:18px}.inspection,.performance{grid-template-columns:1fr}.price-plot{height:455px}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.detail-content{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}.outcome,.detail-content details{grid-column:1/-1}.detail-content details .facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:480px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{padding:9px 11px}.price-plot{height:395px}.performance-plot,.pnl-plot{height:310px}.chart-controls{gap:6px}.chart-readout,.chart-layers{padding-left:10px;padding-right:10px}.detail-content{display:block}.detail-content details .facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>__TICKER__ backtest</h1><p id="run-context"></p></div>
+    <nav class="page-nav" aria-label="Report sections"><span id="float-status" class="status" hidden></span><a href="#performance">Performance</a><a href="#trade-ledger">Trade ledger</a></nav>
+  </header>
+  <div class="kpis" id="kpis" aria-label="Backtest summary"></div>
+  <p id="chart-error" role="alert" hidden></p>
+  <section class="inspection" id="trade-inspection" aria-label="Trade inspection">
+    <section class="panel" id="price-workspace" aria-labelledby="price-title">
+      <div class="heading"><div><h2 id="price-title">Price &amp; executions</h2><p id="price-context"></p></div><button type="button" id="expand-chart" aria-pressed="false">Full screen</button></div>
+      <div class="toolbar" id="chart-toolbar">
+        <div class="trade-nav"><button type="button" id="previous-trade" aria-label="Previous trade">‹</button><label class="chart-label">Trade <select id="trade-picker"></select></label><button type="button" id="next-trade" aria-label="Next trade">›</button></div>
+        <div class="chart-controls">
+          <label class="chart-label">Candles <select id="interval"><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option></select></label>
+          <button type="button" id="focused" aria-pressed="true">Trade window</button>
+          <button type="button" id="sessions" aria-pressed="false">Full session</button>
+        </div>
+        <div class="jump-controls" aria-label="Jump to execution"><button type="button" id="jump-entry">Go to entry</button><button type="button" id="jump-exit">Go to exit</button></div>
+      </div>
+      <div id="chart-readout" class="chart-readout" aria-label="Selected candle">
+        <time id="candle-clock"></time><span id="candle-session" class="muted"></span>
+        <span class="chart-reading">O<strong id="candle-open"></strong></span><span class="chart-reading">H<strong id="candle-high"></strong></span><span class="chart-reading">L<strong id="candle-low"></strong></span><span class="chart-reading">C<strong id="candle-close"></strong></span><span class="chart-reading">Vol<strong id="candle-volume"></strong></span>
+      </div>
+      <div id="price-plot" class="plot price-plot" role="img" aria-label="Interactive __TICKER__ candlesticks and volume with indicator levels, the stop, and order markers"></div>
+      <div id="chart-layers" class="chart-layers"><div class="layer-controls" id="layer-controls" aria-label="Visible price levels"><label class="layer"><input type="checkbox" id="risk-lines" checked><span class="layer-name">Stop / limit</span></label></div><div class="order-key" aria-label="Execution marker key"><span><strong class="marker-buy">▲</strong>Buy</span><span><strong class="marker-trigger">●</strong>Trigger level</span><span><strong class="marker-sell">▼</strong>Sell</span></div></div>
+    </section>
+    <aside class="panel details" aria-labelledby="detail-title">
+      <div class="heading"><div><h2 id="detail-title">Trade details</h2><p id="detail-status" aria-live="polite"></p></div></div>
+      <div class="detail-content" id="trade-details"></div>
+    </aside>
+  </section>
+  <section class="performance" id="performance" aria-label="Backtest performance">
+    <article class="panel"><div class="heading"><div><h2>Equity &amp; drawdown</h2><p>Daily closing equity and worst minute drawdown by session</p></div></div><div id="equity-plot" class="plot performance-plot" role="img" aria-label="Account equity and drawdown over the backtest"></div></article>
+    <article class="panel"><div class="heading"><div><h2>P&amp;L by trade</h2><p>Select a bar to inspect the trade</p></div></div><div id="pnl-plot" class="plot pnl-plot" role="img" aria-label="Net dollar profit or loss for each trade"></div></article>
+  </section>
+  <section class="panel ledger" id="trade-ledger" aria-labelledby="ledger-title">
+    <div class="heading"><div><h2 id="ledger-title">Trade ledger</h2><p id="ledger-count"></p></div><label class="chart-label">Exit <select id="reason-filter"></select></label></div>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Trade</th><th scope="col">Entry (ET)</th><th scope="col">Exit fill (ET)</th><th scope="col">Exit rule</th><th class="num" scope="col">Shares</th><th class="num" scope="col">Entry</th><th class="num" scope="col">Exit</th><th class="num" scope="col">Net P&amp;L</th><th class="num" scope="col">Net return</th><th scope="col">Float</th></tr></thead><tbody id="ledger-body"></tbody></table></div>
+    <details class="skipped-ledger" id="skipped-vwap" hidden>
+      <summary id="skipped-vwap-label"></summary>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Signal (ET)</th><th scope="col">Entry minute (ET)</th><th class="num" scope="col">Opening price</th><th scope="col">Lowest VWAP band</th><th class="num" scope="col">+3σ level</th></tr></thead><tbody id="skipped-vwap-body"></tbody></table></div>
+    </details>
+  </section>
+  <footer>Massive minute bars · 4:00 a.m. ET VWAP anchor · Simulated fills<br><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™ · Copyright (с) 2025 TradingView, Inc.</a></footer>
+</main>
+<script id="backtest-data" type="application/json">__REPORT_DATA__</script>
+<script>__PLOTLY_JS__</script>
+<!-- __LIGHTWEIGHT_LICENSE__ -->
+<script>__LIGHTWEIGHT_JS__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("backtest-data").textContent);
+const $ = (id) => document.getElementById(id);
+const make = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+const trades = data.trades;
+const indicator = data.indicator;
+const colors = {text:"#edf4ff",muted:"#a5b6ce",grid:"#26354a",green:"#53deae",red:"#ff8d9a",blue:"#73baff",gold:"#ffd180",mark:"#e7f1ff",neutral:"#91a4bd"};
+const bands = indicator?.series ?? [
+  {name:"30m +3σ",color:"#60d5e8",style:"Dotted"}, {name:"1h +3σ",color:"#77a5ff",style:"Dashed"},
+  {name:"2h +3σ",color:"#caa5ff",style:"LargeDashed"}, {name:"4h +3σ",color:"#f3bb72",style:"Solid"},
+];
+const config = {displaylogo:false,displayModeBar:true,modeBarButtonsToRemove:["select2d","lasso2d","autoScale2d"],scrollZoom:false};
+const money = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2});
+const prices = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:8});
+const quantity = new Intl.NumberFormat("en-US",{maximumFractionDigits:2});
+const clock = (value) => value ? value.slice(11,16) : "—";
+const dateTime = (value) => value ? value.slice(0,16).replace("T"," ") : "—";
+const cash = (n) => Number.isFinite(n) ? money.format(n) : "—";
+const price = (n) => Number.isFinite(n) ? prices.format(n) : "—";
+const number = (n) => Number.isFinite(n) ? quantity.format(n) : "—";
+const valueText = (value, format) => format === "number" ? number(value) : format === "percent" ? `${number(value)}%` : price(value);
+const signed = (n, suffix="%") => Number.isFinite(n) ? `${n>0?"+":n<0?"−":""}${Math.abs(n).toFixed(2)}${suffix}` : "—";
+const tone = (n) => n>0 ? "positive" : n<0 ? "negative" : "";
+const netCash = (n) => Number.isFinite(n) ? `${n>0?"+":n<0?"−":""}${cash(Math.abs(n))}` : "—";
+const sessionName = (value) => ({PREMARKET:"Premarket",REGULAR:"Regular hours",AFTER_HOURS:"After-hours"}[value] || "—");
+const exitRules = {
+  VWAP_UPPER_3SD:"VWAP", CLOUD_MIDLINE_CROSSUNDER:"Cloud midline", CLOUD_UPPER_BB_TOUCH:"Upper Bollinger",
+  RADAR_B3_EXHAUSTION:"Radar B3", RADAR_B4_EXHAUSTION:"Radar B4", CIMA_ABSORPTION_EXHAUSTION:"Cima", STOP_5_PERCENT:"5% stop",
+};
+const categories = [...(indicator?.exit_rules ?? [["VWAP_UPPER_3SD","VWAP"]]),["STOP_5_PERCENT","Stop"]];
+const category = (t) => t.trade_status === "CLOSED" ? t.exit_reason : "open";
+const timeframe = (minutes) => minutes < 60 ? `${minutes}m` : `${minutes/60}h`;
+const reason = (t) => {
+  const rule=exitRules[t.exit_reason] ?? "Open";
+  if(t.exit_reason==="VWAP_UPPER_3SD") return `VWAP +3σ · ${timeframe(t.band_timeframe_minutes)}`;
+  return t.exit_reason?.startsWith("RADAR_") ? `${rule} · ${timeframe(t.band_timeframe_minutes)}` : rule;
+};
+const floatText = (t) => t.signal_status === "FLOAT_UNVERIFIED" ? "Unverified" : "Verified";
+const minuteMs = 60000;
+const wall = (value) => Date.parse(`${value.slice(0,16).replace(" ","T")}:00Z`);
+const axisTime = (time) => new Date(time*1000).toISOString().slice(0,16).replace("T"," ");
+const asBarTime = (day,minute) => `${day} ${String(Math.floor(minute/60)).padStart(2,"0")}:${String(minute%60).padStart(2,"0")}`;
+const candleTime = (ms,interval) => Math.floor(ms/(interval*minuteMs))*interval*60;
+let selected = trades.at(-1)?.id ?? null;
+let windowMode = "focused";
+let priceView;
+
+function renderSummary(){
+  const closed=trades.filter(t=>t.trade_status==="CLOSED");
+  const uncertain=trades.filter(t=>t.signal_status==="FLOAT_UNVERIFIED").length;
+  const accountReturn=(data.ending_equity/data.initial_equity-1)*100;
+  const first=data.performance[0][0], last=data.performance.at(-1)[0];
+  $("run-context").textContent=`${indicator?`${indicator.name} · `:""}Vectorbt · ${first} to ${last} · ${cash(data.initial_equity)} starting equity · ${number(data.fee_bps)} bps per side`;
+  if(uncertain){$("float-status").hidden=false;$("float-status").textContent=`${uncertain} float-unverified ${uncertain===1?"entry":"entries"}`;}
+  const counts=categories.map(([key,label])=>`${closed.filter(t=>category(t)===key).length} ${label}`).join(" · ");
+  const kpis=[
+    ["Ending equity",cash(data.ending_equity),`${netCash(data.ending_equity-data.initial_equity)} net P&L`,tone(accountReturn)],
+    ["Account return",signed(accountReturn),"After modeled fees",tone(accountReturn)],
+    ["Max drawdown",signed(data.max_drawdown_pct),"Minute-close equity",tone(data.max_drawdown_pct)],
+    ["Closed trades",number(closed.length),counts,""],
+    ["Winning trades",`${closed.filter(t=>t.pnl_usd>1e-8).length} / ${closed.length}`,`${closed.filter(t=>Math.abs(t.pnl_usd)<=1e-8).length} break-even`,""],
+  ];
+  kpis.forEach(([label,value,note,cls])=>{
+    const tile=make("dl",undefined,"kpi");tile.append(make("dt",label),make("dd",value,cls),make("dt",note));$("kpis").append(tile);
+  });
+}
+
+function facts(items){
+  const list=make("dl",undefined,"facts");
+  for(const [label,value] of items){const pair=make("div");pair.append(make("dt",label),make("dd",value));list.append(pair);}
+  return list;
+}
+
+function renderDetails(t){
+  $("detail-title").textContent=`Trade ${t.id}`;
+  const isClosed=t.trade_status==="CLOSED";
+  const subtitle=t.trade_status==="EXIT_PENDING" ? `${reason(t)} · sell limit pending` : `${reason(t)} · ${isClosed?"Closed":"Position held"}`;
+  $("detail-status").textContent=subtitle;
+  const outcome=make("div",undefined,"outcome");
+  outcome.append(make("strong",signed(t.net_trade_return_pct),tone(t.net_trade_return_pct)),make("span",netCash(t.pnl_usd),tone(t.pnl_usd)),make("span",isClosed?"Net P&L":"Unrealized P&L","muted"));
+  const timeline=make("ul",undefined,"timeline");
+  const steps=[["Signal",t.signal_time_et,t.signal.last_price],["Entry",t.entry_minute_et,t.entry_price],["Trigger level",t.exit_trigger_minute_et,t.exit_threshold],["Exit fill",t.exit_fill_minute_et,t.exit_price]];
+  steps.forEach(([label,time,value])=>{const item=make("li");item.append(make("span",label),make("strong",dateTime(time)),make("code",price(value)));timeline.append(item);});
+  const holding=t.exit_fill_minute_et ? Math.round((Date.parse(t.exit_fill_minute_et)-Date.parse(t.entry_minute_et))/minuteMs) : null;
+  const duration=holding===null?"Open":holding===0?"Same minute":holding<60?`${holding} min`:`${Math.floor(holding/60)}h ${holding%60}m`;
+  const position=facts([
+    ["Shares",number(t.shares)],["Entry notional",cash(t.entry_notional_usd)],["5% stop",price(t.stop_price)],["Time held",duration],
+    ["Fees paid",cash(t.fees_usd)],["Trigger session",sessionName(t.exit_trigger_session)],
+    ...(t.exit_limit_price===null?[]:[["Exit limit",price(t.exit_limit_price)]]),
+    ...(t.exit_fill_session===t.exit_trigger_session?[]:[["Fill session",sessionName(t.exit_fill_session)]]),
+  ]);
+  const signal=make("details");signal.open=true;
+  signal.append(make("summary","MOMO signal inputs"),facts([
+    ["Last %",signed(t.signal.last_pct)],["UVol",signed(t.signal.uvol_pct)],
+    ["Session volume",number(t.signal.session_volume)],["Money flow",cash(t.signal.money_flow_usd)],
+    ["Historical float",`${floatText(t)}${t.signal.float_shares==null?"":` · ${number(t.signal.float_shares)}`}`],["Previous close",price(t.signal.previous_close)],
+    ["Slice volume",number(t.signal.slice_volume)],["Average slice volume",number(t.signal.average_slice_volume)],
+  ]));
+  const sections=[outcome,timeline,position];
+  if(t.trigger_details?.length){
+    const trigger=make("details");trigger.open=true;
+    trigger.append(make("summary","Cima trigger inputs"),facts(t.trigger_details.map(([label,value,format])=>[label,valueText(value,format)])));
+    sections.push(trigger);
+  }
+  $("trade-details").replaceChildren(...sections,signal);
+}
+
+function visibleMinutes(t){
+  const end=wall(t.exit_fill_minute_et || asBarTime(t.days.at(-1),data.sessions[t.days.at(-1)].bars.at(-1)[0]));
+  return t.days.flatMap((day)=>data.sessions[day].bars.map((bar)=>{
+    const x=asBarTime(day,bar[0]);const ms=wall(x);
+    const rollover=day>t.days[0] && ms<=end;
+    return {ms,o:bar[1],h:bar[2],l:bar[3],c:bar[4],v:bar[5],
+      session:bar[0]<570?"Premarket":bar[0]>=data.sessions[day].regular_close?"After-hours":"Regular hours",
+      bands:indicator?bar.slice(6):[bar[6],bar[7],bar[8]??(rollover?bar[10]:null),bar[9]??(rollover?bar[11]:null)]};
+  }));
+}
+
+function candles(minutes, interval){
+  const result=[];
+  for(const m of minutes){
+    const time=candleTime(m.ms,interval);
+    const previous=result.at(-1);
+    if(previous?.time===time){
+      previous.h=Math.max(previous.h,m.h);previous.l=Math.min(previous.l,m.l);previous.c=m.c;previous.v+=m.v;
+      if(indicator) previous.bands=m.bands;
+    }
+    else{result.push({...m,time});}
+  }
+  return result;
+}
+
+function createPriceView(){
+  const L=window.LightweightCharts;
+  const chart=L.createChart($("price-plot"),{
+    autoSize:true,
+    layout:{background:{type:L.ColorType.Solid,color:"#0d1725"},textColor:colors.muted,fontFamily:"Inter, system-ui, sans-serif",fontSize:11,
+      panes:{enableResize:true,separatorColor:"#27374e",separatorHoverColor:"#355474"}},
+    grid:{vertLines:{color:"#1c293b"},horzLines:{color:"#243348"}},
+    rightPriceScale:{borderColor:colors.grid,scaleMargins:{top:.14,bottom:.12}},
+    timeScale:{timeVisible:true,secondsVisible:false,borderColor:colors.grid,rightOffset:2,minBarSpacing:.05},
+    crosshair:{mode:L.CrosshairMode.Normal,vertLine:{color:"#7289a4",labelBackgroundColor:"#2b4662"},horzLine:{color:"#7289a4",labelBackgroundColor:"#2b4662"}},
+    handleScroll:{pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
+    handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true,axisDoubleClickReset:true},
+    localization:{timeFormatter:time=>`${axisTime(time)} ET`},
+  });
+  const seriesOpts={priceLineVisible:false,lastValueVisible:false};
+  const candleSeries=chart.addSeries(L.CandlestickSeries,{...seriesOpts,upColor:colors.green,downColor:colors.red,
+    wickUpColor:colors.green,wickDownColor:colors.red,borderVisible:false,priceFormat:{type:"custom",minMove:.000001,formatter:price}});
+  const volumeSeries=chart.addSeries(L.HistogramSeries,{...seriesOpts,priceFormat:{type:"volume"}},1);
+  chart.panes()[1].setStretchFactor(.26);
+  volumeSeries.priceScale().applyOptions({scaleMargins:{top:.13,bottom:.02}});
+  const bandSeries=bands.map((band)=>{
+    const options={...seriesOpts,color:band.color,lineStyle:L.LineStyle[band.style],
+      lineType:L.LineType.WithSteps,lineWidth:1,crosshairMarkerVisible:false,visible:band.visible??true};
+    if(band.range){
+      options.priceFormat={type:"price",precision:0,minMove:1};
+      options.lineType=L.LineType.Simple;
+      options.autoscaleInfoProvider=()=>({priceRange:{minValue:band.range[0],maxValue:band.range[1]}});
+    }
+    const series=chart.addSeries(L.LineSeries,options,band.pane??0);
+    for(const guide of band.guides??[]){
+      series.createPriceLine({price:guide.value,color:guide.color,title:guide.label,lineWidth:1,lineStyle:L.LineStyle.Dashed});
+    }
+    if(band.pane===2) series.priceScale().applyOptions({scaleMargins:{top:.03,bottom:.03}});
+    return series;
+  });
+  chart.panes()[2]?.setStretchFactor(.32);
+  const markers=L.createSeriesMarkers(candleSeries,[]);
+  const view={chart,candleSeries,volumeSeries,bandSeries,markers,riskLines:[],byTime:new Map()};
+
+  bands.forEach((band,index)=>{
+    const label=make("label",undefined,"layer");label.style.setProperty("--layer-color",band.color);
+    const toggle=make("input");toggle.type="checkbox";toggle.checked=band.visible??true;
+    toggle.addEventListener("change",()=>bandSeries[index].applyOptions({visible:toggle.checked}));
+    const value=make("span","—","layer-value");value.id=`band-value-${index}`;value.setAttribute("aria-hidden","true");
+    label.append(toggle,make("span",band.name,"layer-name"),value);
+    $("layer-controls").insertBefore(label,$("risk-lines").parentElement);
+  });
+  chart.subscribeCrosshairMove((event)=>setReadout(view.byTime.get(event.time) ?? view.reference));
+  return view;
+}
+
+function setReadout(bar){
+  if(!bar) return;
+  $("candle-clock").textContent=`${axisTime(bar.time)} ET`;
+  $("candle-session").textContent=bar.session;
+  for(const [field,value] of [["open",bar.o],["high",bar.h],["low",bar.l],["close",bar.c]]) $("candle-"+field).textContent=price(value);
+  $("candle-volume").textContent=number(bar.v);
+  bar.bands.forEach((value,index)=>{$("band-value-"+index).textContent=valueText(value,bands[index].format);});
+}
+
+function updateRiskLines(view){
+  for(const line of view.riskLines) view.candleSeries.removePriceLine(line);
+  view.riskLines=[];
+  if(!$("risk-lines").checked) return;
+  const L=window.LightweightCharts;
+  for(const [value,color,title] of [[view.trade.stop_price,colors.red,"5% stop"],[view.trade.exit_limit_price,colors.gold,"Sell limit"]]){
+    if(Number.isFinite(value)) view.riskLines.push(view.candleSeries.createPriceLine({price:value,color,title,lineWidth:1,lineStyle:L.LineStyle.Dashed,axisLabelVisible:true}));
+  }
+}
+
+function focusTrade(view){
+  view.candleSeries.priceScale().setAutoScale(true);
+  const scale=view.chart.timeScale();
+  if(windowMode==="sessions"){scale.fitContent();return;}
+  const from=view.merged.findIndex(bar=>bar.time>=view.entryTime-40*60);
+  const end=view.exitTime ?? view.merged.at(-1).time;
+  const after=view.merged.findIndex(bar=>bar.time>end+40*60);
+  const to=after<0?view.merged.length-1:after;
+  // Leave enough context on coarse candles and around a sparse open.
+  scale.setVisibleLogicalRange({from:Math.min(from-1,view.index.get(view.entryTime)-5),to:Math.max(to+2,view.index.get(end)+5)});
+}
+
+function jumpToFill(view,entry){
+  const time=entry?view.entryTime:view.exitTime;
+  if(time==null) return;
+  const index=view.index.get(time);
+  const padding=Math.min(23,Math.max(6,Math.round(35/view.interval)));
+  view.candleSeries.priceScale().setAutoScale(true);
+  view.chart.timeScale().setVisibleLogicalRange({from:index-padding,to:index+padding});
+  view.reference=view.byTime.get(time);
+  view.chart.setCrosshairPosition(entry?view.trade.entry_price:view.trade.exit_price,time,view.candleSeries);
+  setReadout(view.reference);
+}
+
+function renderPrice(t){
+  const view=priceView ??= createPriceView();
+  const interval=Number($("interval").value);
+  const merged=candles(visibleMinutes(t),interval);
+  view.trade=t;view.interval=interval;view.merged=merged;
+  view.index=new Map(merged.map((bar,index)=>[bar.time,index]));
+  view.byTime=new Map(merged.map(bar=>[bar.time,bar]));
+  view.entryTime=candleTime(wall(t.entry_minute_et),interval);
+  view.exitTime=t.exit_fill_minute_et?candleTime(wall(t.exit_fill_minute_et),interval):null;
+  view.reference=view.byTime.get(view.entryTime);
+  $("jump-exit").disabled=view.exitTime===null;
+  const coverage=t.days.length>1?`${t.days[0]} to ${t.days.at(-1)}`:t.days[0];
+  $("price-context").textContent=`${coverage} · Eastern time · ${indicator?.context??"VWAP levels at candle open"}`;
+
+  view.candleSeries.setData(merged.map(({time,o,h,l,c})=>({time,open:o,high:h,low:l,close:c})));
+  view.volumeSeries.setData(merged.map(bar=>({time:bar.time,value:bar.v,color:bar.c>=bar.o?"#288b73":"#a45465"})));
+  view.bandSeries.forEach((series,index)=>series.setData(merged.map(bar=>bar.bands[index]==null?{time:bar.time}:{time:bar.time,value:bar.bands[index]})));
+
+  const fills=[
+    ["buy",t.entry_minute_et,t.entry_price,colors.green,"arrowUp","atPriceBottom","Buy"],
+    ["trigger",t.exit_trigger_minute_et,t.exit_threshold,colors.gold,"circle","atPriceMiddle",""],
+    ["sell",t.exit_fill_minute_et,t.exit_price,colors.mark,"arrowDown","atPriceTop","Sell"],
+  ];
+  view.markers.setMarkers(fills.filter(([,stamp,level])=>stamp&&Number.isFinite(level)).map(([id,stamp,level,color,shape,position,text])=>({
+    id,time:candleTime(wall(stamp),interval),price:level,color,shape,position,text,size:id==="trigger"?.55:1,
+  })).sort((a,b)=>a.time-b.time));
+  updateRiskLines(view);
+  view.chart.clearCrosshairPosition();
+  focusTrade(view);
+  setReadout(view.reference);
+}
+
+function plotSize(id){const node=$(id);return {width:node.clientWidth,height:node.clientHeight};}
+function layout(){return {paper_bgcolor:"#111b2a",plot_bgcolor:"#111b2a",font:{family:"Inter, system-ui, sans-serif",size:12,color:colors.muted},
+  hoverlabel:{bgcolor:"#19273b",bordercolor:"#3a516e",font:{color:colors.text,size:12}},showlegend:true};}
+function axis(){return {showgrid:true,gridcolor:colors.grid,zeroline:false,linecolor:colors.grid,showline:true,tickfont:{size:11}};}
+
+function renderEquity(){
+  const date=data.performance.map(point=>point[0]);
+  const equity=data.performance.map(point=>point[1]);
+  const dd=data.performance.map(point=>point[2]);
+  return Plotly.react("equity-plot",[
+    {type:"scatter",mode:"lines",name:"Closing equity",x:date,y:equity,line:{color:colors.blue,width:2},hovertemplate:"$%{y:,.2f}<extra>Equity</extra>"},
+    {type:"scatter",mode:"lines",name:"Worst minute drawdown",x:date,y:dd,yaxis:"y2",line:{color:colors.red,width:1.6},fill:"tozeroy",fillcolor:"rgba(255,141,154,.11)",hovertemplate:"%{y:.2f}%<extra>Drawdown</extra>"},
+  ],{...layout(),...plotSize("equity-plot"),showlegend:false,margin:{l:75,r:18,t:12,b:42},hovermode:"x unified",
+    xaxis:{...axis(),type:"date",anchor:"y2",nticks:6,tickformat:"%b %Y",hoverformat:"%Y-%m-%d"},
+    yaxis:{...axis(),domain:[.37,1],title:{text:"Equity (USD)",standoff:7},tickprefix:"$",nticks:5},
+    yaxis2:{...axis(),domain:[0,.25],title:{text:"Drawdown",standoff:6},ticksuffix:"%",nticks:3},
+  },{...config,displayModeBar:false});
+}
+
+function renderPnl(){
+  const palette=trades.map(t=>t.pnl_usd>1e-8?colors.green:t.pnl_usd<-1e-8?colors.red:colors.neutral);
+  const x=trades.map(t=>`#${t.id}`);
+  const y=trades.map(t=>t.pnl_usd);
+  return Plotly.react("pnl-plot",[
+    {type:"bar",x,y,customdata:trades.map(t=>t.id),marker:{color:palette,opacity:trades.map(t=>t.id===selected?1:.65),line:{color:colors.mark,width:trades.map(t=>t.id===selected?1.7:0)}},
+      hovertemplate:"Trade %{customdata}<br>$%{y:,.2f}<extra>Net P&L</extra>"},
+    {type:"scatter",mode:"markers",x:x.filter((_,i)=>Math.abs(y[i])<=1e-8),y:y.filter(n=>Math.abs(n)<=1e-8),customdata:trades.filter(t=>Math.abs(t.pnl_usd)<=1e-8).map(t=>t.id),
+      marker:{symbol:"diamond",size:8,color:colors.neutral},hovertemplate:"Trade %{customdata}<br>$0.00<extra>Break-even</extra>"},
+  ],{...layout(),...plotSize("pnl-plot"),showlegend:false,margin:{l:61,r:16,t:14,b:46},
+    xaxis:{...axis(),type:"category",categoryorder:"array",categoryarray:x,showgrid:false,automargin:true},
+    yaxis:{...axis(),title:{text:"Net P&L (USD)",standoff:8},zeroline:true,zerolinecolor:colors.neutral,nticks:5},
+  },{...config,displayModeBar:false});
+}
+
+function renderLedger(){
+  const filter=$("reason-filter").value;
+  const filtered=trades.filter(t=>filter==="all"||category(t)===filter);
+  $("ledger-count").textContent=`${filtered.length} of ${trades.length} trades`;
+  const body=$("ledger-body");body.replaceChildren();
+  if(!filtered.length){const row=make("tr"),cell=make("td","No trades in this view.","muted");cell.colSpan=10;row.append(cell);body.append(row);}
+  filtered.forEach((t)=>{
+    const row=make("tr");row.classList.toggle("active",t.id===selected);
+    const btn=make("button",`#${t.id}`,"rowmark");btn.type="button";btn.dataset.trade=t.id;btn.setAttribute("aria-label",`Inspect trade ${t.id}, ${reason(t)}`);
+    if(t.id===selected) btn.setAttribute("aria-current","true");
+    const first=make("td");first.append(btn);row.append(first);
+    [dateTime(t.entry_minute_et),dateTime(t.exit_fill_minute_et),reason(t),number(t.shares),price(t.entry_price),price(t.exit_price),netCash(t.pnl_usd),signed(t.net_trade_return_pct),floatText(t)].forEach((text,index)=>{
+      const cls=index>=3&&index<=7?`num ${index>=6?tone(t.pnl_usd):""}`:"";row.append(make("td",text,cls));
+    });
+    body.append(row);
+  });
+}
+
+function renderSkipped(){
+  const skips=data.skipped_vwap;
+  if(!skips.length) return;
+  $("skipped-vwap").hidden=false;
+  $("skipped-vwap-label").textContent=`${skips.length} ${skips.length===1?"signal":"signals"} skipped at or above VWAP +3σ`;
+  for(const skip of skips){
+    const row=make("tr");
+    row.append(make("td",dateTime(skip.signal_time_et)),make("td",dateTime(skip.entry_minute_et)),
+      make("td",price(skip.entry_price),"num"),make("td",timeframe(skip.band_timeframe_minutes)),make("td",price(skip.band_price),"num"));
+    $("skipped-vwap-body").append(row);
+  }
+}
+
+function chartFailure(error){
+  $("chart-error").hidden=false;$("chart-error").textContent=`Chart could not render: ${error.message}`;
+  console.error(error);
+}
+
+function setWindowMode(id){
+  ["focused","sessions"].forEach(key=>$(key).setAttribute("aria-pressed",String(key===id)));
+  if(id) windowMode=id;
+}
+
+function setupFullscreen(){
+  const workspace=$("price-workspace");
+  const button=$("expand-chart");
+  const sync=()=>{
+    const expanded=document.fullscreenElement===workspace||workspace.classList.contains("is-expanded");
+    button.setAttribute("aria-pressed",String(expanded));
+    button.textContent=expanded?"Exit full screen":"Full screen";
+  };
+  document.addEventListener("fullscreenchange",sync);
+  button.addEventListener("click",async()=>{
+    if(document.fullscreenElement===workspace) await document.exitFullscreen();
+    else if(workspace.classList.contains("is-expanded")) workspace.classList.remove("is-expanded");
+    else if(workspace.requestFullscreen){
+      try { await workspace.requestFullscreen(); }
+      catch { workspace.classList.add("is-expanded"); }
+    }else workspace.classList.add("is-expanded");
+    sync();
+  });
+}
+
+async function selectTrade(id, scroll=false){
+  const trade=trades.find(item=>item.id===id);
+  if(!trade) return;
+  selected=trade.id;$("trade-picker").value=trade.id;
+  $("previous-trade").disabled=selected===trades[0].id;
+  $("next-trade").disabled=selected===trades.at(-1).id;
+  setWindowMode(windowMode);
+  renderDetails(trade);renderLedger();
+  renderPrice(trade);await renderPnl();
+  if(scroll) $("trade-inspection").scrollIntoView({block:"start"});
+}
+
+async function start(){
+  for(const [key,label] of [["all","All trades"],...categories,["open","Still open"]]){
+    const option=make("option",label);option.value=key;$("reason-filter").append(option);
+  }
+  renderSummary();renderLedger();renderSkipped();await renderEquity();
+  const plotObserver=new ResizeObserver(entries=>{
+    entries.forEach(({target})=>{
+      if(!target.layout) return;
+      const size=plotSize(target.id);
+      if(size.width===target.layout.width&&size.height===target.layout.height) return;
+      Plotly.relayout(target,size).catch(chartFailure);
+    });
+  });
+  plotObserver.observe($("equity-plot"));
+  if(!trades.length){
+    ["chart-toolbar","chart-readout","chart-layers","expand-chart"].forEach(id=>{$(id).hidden=true;});
+    for(const id of ["price-plot","pnl-plot","trade-details"]) $(id).replaceChildren(make("p","No filled trades in this run.","empty"));
+    return;
+  }
+  const picker=$("trade-picker");
+  trades.forEach(t=>{const item=make("option",`#${t.id} · ${t.entry_minute_et.slice(0,10)} ${clock(t.entry_minute_et)} · ${reason(t)}`);item.value=t.id;picker.append(item);});
+  picker.addEventListener("change",()=>selectTrade(Number(picker.value)).catch(chartFailure));
+  $("previous-trade").addEventListener("click",()=>selectTrade(selected-1).catch(chartFailure));
+  $("next-trade").addEventListener("click",()=>selectTrade(selected+1).catch(chartFailure));
+  $("interval").addEventListener("change",()=>selectTrade(selected).catch(chartFailure));
+  await selectTrade(selected);
+  ["focused","sessions"].forEach(id=>$(id).addEventListener("click",()=>{setWindowMode(id);focusTrade(priceView);}));
+  $("jump-entry").addEventListener("click",()=>{setWindowMode(null);jumpToFill(priceView,true);});
+  $("jump-exit").addEventListener("click",()=>{setWindowMode(null);jumpToFill(priceView,false);});
+  $("risk-lines").addEventListener("change",()=>updateRiskLines(priceView));
+  setupFullscreen();
+  $("reason-filter").addEventListener("change",renderLedger);
+  $("ledger-body").addEventListener("click",event=>{
+    const button=event.target.closest("button[data-trade]");
+    if(button) selectTrade(Number(button.dataset.trade),true).then(()=>picker.focus({preventScroll:true})).catch(chartFailure);
+  });
+  $("pnl-plot").on("plotly_click",event=>selectTrade(event.points[0].customdata,true).catch(chartFailure));
+  plotObserver.observe($("pnl-plot"));
+}
+start().catch(chartFailure);
+</script>
+</body>
+</html>

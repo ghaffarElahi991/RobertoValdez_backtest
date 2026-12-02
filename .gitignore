@@ -29,6 +29,7 @@ data/**/*.feather
 data/signals/
 data/vectorbt/
 *.html
+!/dogz_chart.html
 *.log
 
 # Local notebook/runtime artifacts

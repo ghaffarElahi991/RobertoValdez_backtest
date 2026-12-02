@@ -13,8 +13,17 @@ from replay_dogz_exits import BAND_MINUTES, CARRY_MINUTES, OPEN_MINUTE, bars_wit
 
 TEMPLATE = Path(__file__).with_name("dogz_chart.html")
 LIGHTWEIGHT_VENDOR = TEMPLATE.parent / "vendor" / "lightweight-charts"
+LIGHTWEIGHT_SCRIPT = LIGHTWEIGHT_VENDOR / "lightweight-charts-5.3.0.js"
+LIGHTWEIGHT_LICENSE_FILES = (LIGHTWEIGHT_VENDOR / "NOTICE", LIGHTWEIGHT_VENDOR / "LICENSE")
 SIGNAL_METRICS = ("last_price", "previous_close", "last_pct", "float_shares", "uvol_pct",
                   "slice_volume", "average_slice_volume", "session_volume", "money_flow_usd")
+
+
+def require_report_assets():
+    missing = [path for path in (TEMPLATE, LIGHTWEIGHT_SCRIPT, *LIGHTWEIGHT_LICENSE_FILES) if not path.is_file()]
+    if missing:
+        paths = ", ".join(str(path) for path in missing)
+        raise FileNotFoundError(f"Missing backtest report assets: {paths}. Copy them from the backtest source checkout.")
 
 
 def signal_metrics(path):
@@ -97,8 +106,7 @@ def write_chart(path, bars, report, equity, drawdown, signals_path, initial_cash
     }
     payload = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     page = TEMPLATE.read_text(encoding="utf-8").replace("__TICKER__", symbol).replace("__REPORT_DATA__", payload)
-    lightweight = (LIGHTWEIGHT_VENDOR / "lightweight-charts-5.3.0.js").read_text(encoding="utf-8")
-    license_text = "\n\n".join((LIGHTWEIGHT_VENDOR / name).read_text(encoding="utf-8")
-                               for name in ("NOTICE", "LICENSE"))
+    lightweight = LIGHTWEIGHT_SCRIPT.read_text(encoding="utf-8")
+    license_text = "\n\n".join(file.read_text(encoding="utf-8") for file in LIGHTWEIGHT_LICENSE_FILES)
     page = page.replace("__LIGHTWEIGHT_LICENSE__", license_text).replace("__LIGHTWEIGHT_JS__", lightweight)
     path.write_text(page.replace("__PLOTLY_JS__", get_plotlyjs()), encoding="utf-8")

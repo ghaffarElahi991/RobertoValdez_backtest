@@ -112,6 +112,10 @@ def main(cloud_mode=None, *, exit_model=None):
         parser.error("--fee-bps must be at least 0 and below 10000.")
 
     try:
+        if args.report:
+            from dogz_chart import require_report_assets, write_chart
+
+            require_report_assets()
         bars = list(read_bars(args.bars, args.symbol))
         if not bars:
             raise ValueError(f"The input contains no {args.symbol} bars in the replay sessions.")
@@ -138,8 +142,6 @@ def main(cloud_mode=None, *, exit_model=None):
         report.to_csv(trade_path, index=False, float_format="%.8f")
         daily.to_csv(equity_path, index_label="date_et", float_format="%.8f")
         if args.report:
-            from dogz_chart import write_chart
-
             chart_path = args.output_dir / f"{prefix}_report.html"
             write_chart(chart_path, bars, report, equity, drawdown, args.signals, args.initial_cash, args.fee_bps,
                         result.skipped_vwap, indicator=indicator, symbol=args.symbol)
