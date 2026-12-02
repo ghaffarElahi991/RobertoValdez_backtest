@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from download_massive import ROOT, SOURCE
+from download_massive import ROOT, SOURCE, list_files, massive_environment
 from download_massive_tickers import FIELDS, NEW_YORK, OUTPUT, download_tickers, live_progress, show_progress
 
 
@@ -56,13 +56,19 @@ def accessible_archives(files, environment):
 
     def can_read(path):
         result = subprocess.run(
-            ["rclone", "--config", os.devnull, "cat", f"{SOURCE}/{path}", "--head", "1",
+            ["rclone", "--config", os.devnull, "cat", f"{SOURCE}/{path}", "--head", "2",
              "--retries", "1", "--low-level-retries", "2", "--timeout", "30s"],
-            env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            env=environment, capture_output=True,
         )
         if result.returncode == 0:
+            if result.stdout != b"\x1f\x8b":
+                raise ValueError(
+                    f"Flat Files access could not be verified for {Path(path).name}: "
+                    f"expected a gzip header, received {len(result.stdout)} bytes."
+                )
             return True
-        if re.search(r"\b403\b|\bAccessDenied\b", result.stderr, re.IGNORECASE):
+        detail = result.stderr.decode(errors="replace")
+        if re.search(r"\b403\b|\bAccessDenied\b", detail, re.IGNORECASE):
             return False
         raise ValueError(f"Could not check Massive archive access for {Path(path).name}.")
 
@@ -120,7 +126,7 @@ def next_page_url(url, symbol):
     return urlunsplit(("https", API_HOST, parts.path, urlencode(params), ""))
 
 
-def download_api(symbol, start, end, output, key):
+def download_api(symbol, start, end, output, key, *, check_only=False):
     status = f"{symbol}: checking Massive REST date access…"
     with live_progress(lambda: status) as log:
         days = range(start.toordinal(), end.toordinal() + 1)
@@ -130,6 +136,9 @@ def download_api(symbol, start, end, output, key):
             return fetch_json(aggregate_url(symbol, day, day, limit=1), key, probe=True, log=log) is not None
 
         start = date.fromordinal(days[first_accessible(days, can_read)])
+        log(f"Massive REST minute-bar access verified for {symbol} on {start}.")
+        if check_only:
+            return
         log(f"Downloading {symbol} from Massive's REST API for {start} through {end}.")
         status = f"{symbol}: 0 bars · waiting for the first API page"
         output.mkdir(parents=True, exist_ok=True)
@@ -189,6 +198,8 @@ def main():
     parser.add_argument("--output-dir", type=Path, default=OUTPUT, help="Folder for the gzip CSV")
     parser.add_argument("--workers", type=int, default=12, help="Concurrent Flat Files downloads (default: 12)")
     monitor = parser.add_mutually_exclusive_group()
+    monitor.add_argument("--check-only", action="store_true",
+                         help="Check data access for the selected source and date range without exporting bars")
     monitor.add_argument("--status", action="store_true", help="Show Flat Files download progress once")
     monitor.add_argument("--watch", action="store_true", help="Follow the active Flat Files download")
     args = parser.parse_args()
@@ -205,7 +216,12 @@ def main():
         if args.source == "rest" and not key:
             raise ValueError("Set MASSIVE_API_KEY in backtest/.env or the environment to use the REST API.")
         if key:
-            download_api(symbol, args.start, args.end, args.output_dir, key)
+            download_api(symbol, args.start, args.end, args.output_dir, key, check_only=args.check_only)
+        elif args.check_only:
+            environment = massive_environment()
+            files = accessible_archives(list_files(args.start, args.end, environment), environment)
+            print(f"Massive Flat Files access verified for {Path(min(files)).name}. "
+                  f"{len(files):,} archive sessions listed from that date.")
         else:
             download_tickers((symbol,), args.start, args.end, args.workers, args.output_dir,
                              archive_filter=accessible_archives)
