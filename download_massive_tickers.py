@@ -239,7 +239,21 @@ def filter_session(path, size, cache, pattern, environment, stopping):
             if result.returncode != 0:
                 detail = result.stderr.strip() or f"exit {result.returncode}"
                 raise ValueError(f"Could not download {session} after filtering failed ({first_error}): {detail}")
+            if not downloaded.is_file():
+                # Some rclone configurations can skip a copy and still return success.
+                # Writing stdout ourselves makes the resulting byte count observable.
+                with downloaded.open("wb") as file:
+                    result = subprocess.run(
+                        ["rclone", "--config", "/dev/null", "cat", remote_archive,
+                         "--retries", "1", "--low-level-retries", "2", "--timeout", "60s"],
+                        env=environment, stdout=file, stderr=subprocess.PIPE, text=True, errors="replace",
+                    )
+                if result.returncode != 0:
+                    detail = result.stderr.strip() or f"exit {result.returncode}"
+                    raise ValueError(f"Could not download {session}: copyto created no file and cat failed: {detail}")
             actual_size = downloaded.stat().st_size
+            if actual_size == 0:
+                raise ValueError(f"Empty archive for {session}: Massive listed {size} bytes and rclone returned none.")
             if actual_size != size:
                 raise ValueError(f"Incomplete archive for {session}: expected {size} bytes, received {actual_size}.")
             filtered = filter_rows(str(downloaded))
