@@ -206,21 +206,47 @@ def filter_session(path, size, cache, pattern, environment, stopping):
 
     archive = DESTINATION / path
     local_archive = str(archive) if archive.is_file() and archive.stat().st_size == size else ""
+    remote_archive = f"{SOURCE}/{path}"
     temporary = target.with_suffix(".part")
-    command = ["bash", "-c", FILTER_ARCHIVE, "filter", local_archive, f"{SOURCE}/{path}", pattern]
+
+    def filter_rows(filename):
+        command = ["bash", "-c", FILTER_ARCHIVE, "filter", filename, remote_archive, pattern]
+        with temporary.open("wb") as file:
+            return subprocess.run(command, env=environment, stdout=file, stderr=subprocess.PIPE, text=True,
+                                  errors="replace")
+
     try:
-        for attempt in range(3):
-            if stopping.is_set():
-                return
-            with temporary.open("wb") as file:
-                result = subprocess.run(command, env=environment, stdout=file, stderr=subprocess.PIPE)
-            if result.returncode == 0:
-                temporary.replace(target)
-                return
-            errors = result.stderr.decode(errors="replace").strip()
-            if "403" in errors or attempt == 2:
-                raise ValueError(f"Could not read {session}: {errors or f'exit {result.returncode}'}")
-            stopping.wait(attempt + 1)
+        if stopping.is_set():
+            return
+        streamed = filter_rows(local_archive)
+        if streamed.returncode == 0:
+            temporary.replace(target)
+            return
+
+        first_error = streamed.stderr.strip() or f"exit {streamed.returncode}"
+        if re.search(r"\b403\b|\bAccessDenied\b", first_error, re.IGNORECASE):
+            raise ValueError(f"Could not read {session}: {first_error}")
+        if stopping.is_set():
+            return
+
+        with tempfile.TemporaryDirectory(prefix=f".{session}-", dir=cache) as directory:
+            downloaded = Path(directory) / "session.csv.gz"
+            result = subprocess.run(
+                ["rclone", "--config", "/dev/null", "copyto", remote_archive, str(downloaded),
+                 "--retries", "3", "--low-level-retries", "2", "--timeout", "60s"],
+                env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace",
+            )
+            if result.returncode != 0:
+                detail = result.stderr.strip() or f"exit {result.returncode}"
+                raise ValueError(f"Could not download {session} after filtering failed ({first_error}): {detail}")
+            actual_size = downloaded.stat().st_size
+            if actual_size != size:
+                raise ValueError(f"Incomplete archive for {session}: expected {size} bytes, received {actual_size}.")
+            filtered = filter_rows(str(downloaded))
+            if filtered.returncode != 0:
+                detail = filtered.stderr.strip() or f"exit {filtered.returncode}"
+                raise ValueError(f"Could not filter the downloaded archive for {session}: {detail}")
+            temporary.replace(target)
     finally:
         temporary.unlink(missing_ok=True)
 
