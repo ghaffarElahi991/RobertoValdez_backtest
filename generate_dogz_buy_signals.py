@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent
 BARS = ROOT / "data" / "massive" / "tickers" / "DOGZ.csv.gz"
 OUTPUT = ROOT / "data" / "signals" / "DOGZ_buy_candidates.csv"
+SUPPORTED_SYMBOLS = ("DOGZ", "QTTB", "PLSE", "RFAI")
 NEW_YORK = ZoneInfo("America/New_York")
 OPEN_MINUTE = 9 * 60 + 30
 FIRST_SIGNAL_DATE = date(2020, 1, 1)
@@ -164,7 +165,7 @@ def main():
     parser.add_argument("--chart-timeframe", default="15", help="Chart minutes or 1D (default: 15)")
     parser.add_argument("--float-csv", type=Path, help="Historical float or TradingView CSV with Float (shares)")
     parser.add_argument("--output", type=Path, help="Output CSV path")
-    parser.add_argument("--symbol", type=str.upper, choices=("DOGZ", "QTTB"), default="DOGZ")
+    parser.add_argument("--symbol", type=str.upper, choices=SUPPORTED_SYMBOLS, default="DOGZ")
     args = parser.parse_args()
     args.bars = args.bars or BARS.with_name(f"{args.symbol}.csv.gz")
     args.output = args.output or OUTPUT.with_name(f"{args.symbol}_buy_candidates.csv")

@@ -12,6 +12,7 @@ from vectorbt.portfolio import nb
 from vectorbt.portfolio.enums import Direction, NoOrder, SizeType
 
 from cloud_exits import CLOUD_MODES, CloudExit
+from generate_dogz_buy_signals import SUPPORTED_SYMBOLS
 from replay_dogz_exits import BARS, FIELDS, OUTPUT, Trade, read_bars, read_signals, replay
 
 
@@ -91,7 +92,7 @@ def main(cloud_mode=None, *, exit_model=None):
     strategy_name = exit_model.name if exit_model is not None else CLOUD_MODES.get(cloud_mode)
     description = f"Run the MOMO DOGZ backtest with the {strategy_name} exit." if strategy_name else __doc__
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--symbol", type=str.upper, choices=("DOGZ", "QTTB"), default="DOGZ")
+    parser.add_argument("--symbol", type=str.upper, choices=SUPPORTED_SYMBOLS, default="DOGZ")
     parser.add_argument("--bars", type=Path, help="Massive 1-minute CSV.gz")
     parser.add_argument("--signals", type=Path, help="CSV from generate_dogz_buy_signals.py")
     parser.add_argument("--include-unverified", action="store_true", help="Include provisional entries with missing float")

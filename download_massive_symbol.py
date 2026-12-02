@@ -214,7 +214,7 @@ def main():
             parser.error("The end date must be on or after the start date, and workers must be positive.")
         key = api_key() if args.source != "flat-files" else ""
         if args.source == "rest" and not key:
-            raise ValueError("Set MASSIVE_API_KEY in backtest/.env or the environment to use the REST API.")
+            raise ValueError(f"Set MASSIVE_API_KEY in {ROOT / '.env'} or the environment to use the REST API.")
         if key:
             download_api(symbol, args.start, args.end, args.output_dir, key, check_only=args.check_only)
         elif args.check_only:
