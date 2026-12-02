@@ -11,13 +11,13 @@ from numba import njit
 from vectorbt.portfolio import nb
 from vectorbt.portfolio.enums import Direction, NoOrder, SizeType
 
+from build_results_index import DEFAULT_OUTPUT, write_results_index
 from cloud_exits import CLOUD_MODES, CloudExit
-from generate_dogz_buy_signals import SUPPORTED_SYMBOLS
+from generate_dogz_buy_signals import parse_symbol
 from replay_dogz_exits import BARS, FIELDS, OUTPUT, Trade, read_bars, read_signals, replay
 
 
 ENTRY_FRACTION = 0.02
-DEFAULT_OUTPUT = OUTPUT.parent.parent / "vectorbt"
 PORTFOLIO_FIELDS = ("shares", "entry_notional_usd", "fees_usd", "pnl_usd", "net_trade_return_pct")
 
 
@@ -92,7 +92,7 @@ def main(cloud_mode=None, *, exit_model=None):
     strategy_name = exit_model.name if exit_model is not None else CLOUD_MODES.get(cloud_mode)
     description = f"Run the MOMO DOGZ backtest with the {strategy_name} exit." if strategy_name else __doc__
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--symbol", type=str.upper, choices=SUPPORTED_SYMBOLS, default="DOGZ")
+    parser.add_argument("--symbol", type=parse_symbol, default="DOGZ", help="Ticker symbol (default: DOGZ)")
     parser.add_argument("--bars", type=Path, help="Massive 1-minute CSV.gz")
     parser.add_argument("--signals", type=Path, help="CSV from generate_dogz_buy_signals.py")
     parser.add_argument("--include-unverified", action="store_true", help="Include provisional entries with missing float")
@@ -145,6 +145,7 @@ def main(cloud_mode=None, *, exit_model=None):
             chart_path = args.output_dir / f"{prefix}_report.html"
             write_chart(chart_path, bars, report, equity, drawdown, args.signals, args.initial_cash, args.fee_bps,
                         result.skipped_vwap, indicator=indicator, symbol=args.symbol)
+            index_path = write_results_index(args.output_dir)
     except (OSError, ValueError, KeyError, ArithmeticError) as error:
         parser.exit(1, f"{error}\n")
 
@@ -167,6 +168,7 @@ def main(cloud_mode=None, *, exit_model=None):
     print(equity_path)
     if args.report:
         print(chart_path)
+        print(index_path)
 
 
 if __name__ == "__main__":

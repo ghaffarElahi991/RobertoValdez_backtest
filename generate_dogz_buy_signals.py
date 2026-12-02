@@ -3,6 +3,7 @@
 import argparse
 import csv
 import gzip
+import re
 from bisect import bisect_right
 from collections import deque
 from datetime import date, datetime, time, timedelta
@@ -15,7 +16,6 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent
 BARS = ROOT / "data" / "massive" / "tickers" / "DOGZ.csv.gz"
 OUTPUT = ROOT / "data" / "signals" / "DOGZ_buy_candidates.csv"
-SUPPORTED_SYMBOLS = ("DOGZ", "QTTB", "PLSE", "RFAI")
 NEW_YORK = ZoneInfo("America/New_York")
 OPEN_MINUTE = 9 * 60 + 30
 FIRST_SIGNAL_DATE = date(2020, 1, 1)
@@ -31,6 +31,13 @@ FIELDS = (
     "last_price", "previous_close", "last_pct", "float_shares", "slice_volume",
     "average_slice_volume", "uvol_pct", "session_volume", "money_flow_usd",
 )
+
+
+def parse_symbol(value):
+    symbol = value.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]*", symbol):
+        raise argparse.ArgumentTypeError("Enter a single ticker, such as QTTB or BRK.B.")
+    return symbol
 
 
 def split_price_factor(symbol, session):
@@ -165,7 +172,7 @@ def main():
     parser.add_argument("--chart-timeframe", default="15", help="Chart minutes or 1D (default: 15)")
     parser.add_argument("--float-csv", type=Path, help="Historical float or TradingView CSV with Float (shares)")
     parser.add_argument("--output", type=Path, help="Output CSV path")
-    parser.add_argument("--symbol", type=str.upper, choices=SUPPORTED_SYMBOLS, default="DOGZ")
+    parser.add_argument("--symbol", type=parse_symbol, default="DOGZ", help="Ticker symbol (default: DOGZ)")
     args = parser.parse_args()
     args.bars = args.bars or BARS.with_name(f"{args.symbol}.csv.gz")
     args.output = args.output or OUTPUT.with_name(f"{args.symbol}_buy_candidates.csv")
